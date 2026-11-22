@@ -1,0 +1,96 @@
+# RhizoFit
+
+RhizoFit measures the anatomy of Poaceae root cross-sections (maize, rice, sorghum, millet) on
+bright-field micrographs of hand-cut sections. It needs no training data and no annotation.
+
+From one image it returns:
+
+- the tissue boundaries (pith, vascular cylinder, endodermis, inner and outer cortex,
+  rhizodermis), with bootstrap confidence intervals;
+- the number of cells in each tissue, including the cells the segmentation missed;
+- the metaxylem vessels (count, areas, diameters) and the total xylem vessel area;
+- the number of cortical cell files and the aerenchyma fraction of the cortex;
+- a histological rendering of the section, step-by-step images, charts and CSV tables.
+
+## How it works
+
+The analysis is anchored on the ring of metaxylem vessels. Its outer envelope defines an
+elliptical coordinate rho (rho = 1 on the ring), and the section is unwrapped along rho. Tissue
+boundaries are change points of two radial profiles measured without segmentation: wall
+darkness and the stereological mean intercept of the cells. Cells are then segmented between
+the walls. Each tissue is counted from the density of its segmented cells (by lumens in the
+stele, by its perimeter for the endodermis), and torn or blurred parts of the section are
+completed from the healthy parts of the same layers.
+
+The method is described in the accompanying article.
+
+## Domain of validity
+
+- Polyarch roots with a ring of at least three metaxylem vessels (maize, rice, sorghum, millet),
+  or thin-walled roots with a single large central vessel (wheat).
+- Bright-field images with dark walls on a bright slide. Images with bright walls on a dark
+  background (e.g. laser ablation tomography) must be inverted first.
+- Dicotyledons are out of scope. When no centred ring of vessels is found, the image is not
+  analysed and an explicit message is returned.
+
+## Installation
+
+Python 3.10 or later.
+
+```bash
+pip install .
+```
+
+## Usage
+
+Command line:
+
+```bash
+python -m rhizofit section.jpg --pixel-size 1.266 --out results.zip
+```
+
+`--pixel-size` is in micrometres per pixel; without it, lengths and areas are given in pixels.
+The zip holds the images, the charts and the tables (CSV and JSON).
+
+Python:
+
+```python
+import rhizofit
+
+result = rhizofit.analyze('section.jpg', pixel_size_um=1.266)
+for table in result['tables']:
+    print(table['title'], table['columns'], table['rows'])
+```
+
+`rhizofit.analyse_section(image, pixel_size_um)` returns the intermediate state (label map,
+zone masks, anchor ellipse, boundaries, ...) for further analysis.
+
+Every image is resampled so that the root is about 766 px across before analysis, and all
+results are converted back to the original image. An analysis takes about 20 s on a laptop.
+
+## Package layout
+
+| Module | Role |
+|---|---|
+| `segmentation.py` | section outline, cell walls, cells, stele, vessel candidates |
+| `masks.py`, `cells.py`, `radial.py` | elementary steps of the segmentation |
+| `anchor.py` | metaxylem ring search and scoring |
+| `boundaries.py` | elliptical frame, radial profiles, tissue boundaries |
+| `photometry.py` | correction of uneven illumination and weak contrast |
+| `recovery.py` | second pass on the cortex (faint cells, lacunae) |
+| `census.py` | cell counts by territory density and by lumens |
+| `damage.py` | torn and out-of-focus regions, completion of the counts |
+| `cell_files.py` | number of cortical cell files |
+| `vessels.py` | half-height lumen edge of the vessels |
+| `render.py` | histological figure |
+| `analysis.py` | the analysis of one section |
+| `report.py` | images, charts, tables and zip archive |
+
+## Tests
+
+```bash
+python -m pytest tests
+RHIZOFIT_TEST_IMAGE=section.jpg RHIZOFIT_TEST_PIXEL_SIZE=1.266 python -m pytest tests
+```
+
+The second command also runs the full analysis on a micrograph of your own.

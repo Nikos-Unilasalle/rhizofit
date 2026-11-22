@@ -1,0 +1,66 @@
+import numpy as np
+import pytest
+
+from rhizofit import anchor, boundaries, masks, render
+
+
+def ring_mask(n_vessels=6, ring_radius=120, vessel_radius=18, size=400):
+    yy, xx = np.indices((size, size))
+    out = np.zeros((size, size), np.uint8)
+    for k in range(n_vessels):
+        t = 2 * np.pi * k / n_vessels
+        cx, cy = size / 2 + ring_radius * np.cos(t), size / 2 + ring_radius * np.sin(t)
+        out[np.hypot(xx - cx, yy - cy) <= vessel_radius] = 255
+    return out
+
+
+def test_circumcircle_of_three_points_on_a_circle():
+    pts = np.array([[10.0, 0.0], [0.0, 10.0], [-10.0, 0.0]])
+    centre, radius = anchor.circumcircle(pts)
+    assert np.allclose(centre, [0, 0]) and radius == pytest.approx(10)
+
+
+def test_circumcircle_of_aligned_points_is_none():
+    assert anchor.circumcircle(np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]])) is None
+
+
+def test_fit_circle_recovers_centre_and_radius():
+    t = np.linspace(0, 2 * np.pi, 20, endpoint=False)
+    centre, radius = anchor.fit_circle(np.c_[5 + 3 * np.cos(t), -2 + 3 * np.sin(t)])
+    assert np.allclose(centre, [5, -2]) and radius == pytest.approx(3)
+
+
+def test_regular_ring_has_full_regularity_and_no_missing_member():
+    t = np.linspace(0, 2 * np.pi, 6, endpoint=False)
+    regularity, missing = anchor.angular_regularity(np.c_[np.cos(t), np.sin(t)], (0, 0))
+    assert regularity == pytest.approx(1) and missing == 0
+
+
+def test_best_anchor_finds_every_vessel_of_a_ring():
+    best = anchor.best_anchor({'stele': ring_mask()}, lumen_area=50, floor=100)
+    assert best['count'] == 6
+    assert np.allclose(best['centre'], [200, 200], atol=1)
+
+
+def test_anchor_ellipse_of_a_circular_ring_is_a_circle():
+    cx, cy, a, b, _ = boundaries.anchor_ellipse(ring_mask())
+    assert (cx, cy) == pytest.approx((200, 200), abs=1)
+    assert a == pytest.approx(b, rel=0.02)
+
+
+def test_change_points_of_a_step_profile():
+    f = np.r_[np.zeros(40), np.ones(40), 3 * np.ones(40)][:, None]
+    assert boundaries._segment(f, 3, 10) == [40, 80]
+
+
+def test_ellipse_perimeter_of_a_circle():
+    assert render.ellipse_perimeter(10, 10) == pytest.approx(2 * np.pi * 10, rel=1e-6)
+
+
+def test_keep_largest_and_fill_holes():
+    m = np.zeros((50, 50), np.uint8)
+    m[5:25, 5:25] = 255
+    m[12:16, 12:16] = 0          # a hole
+    m[40:44, 40:44] = 255        # a smaller blob
+    kept = masks.fill_holes(masks.keep_largest(m))
+    assert kept[14, 14] == 255 and kept[42, 42] == 0
