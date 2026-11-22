@@ -32,6 +32,15 @@ CENTRAL_VESSEL_MIN = 4.0          # a single central vessel is at least this man
 CENTRAL_DOMINANCE = 2.0           # ... and at least twice the next largest lumen of the stele
 
 
+STAGES = ('Segmenting the section', 'Measuring tissue boundaries', 'Counting cells', 'Drawing figures')
+
+
+def report_stage(progress, stage, fraction=0.0):
+    """Call `progress(stage name, fraction)` if a callback is given."""
+    if progress is not None:
+        progress(STAGES[stage], float(fraction))
+
+
 class AnalysisError(RuntimeError):
     """The image cannot be analysed; the message is meant for the user."""
 
@@ -216,10 +225,11 @@ def _central_vessel_anchor(seg, stele, n_boot):
         _boundaries(gray, section, mx, min_vessel, n_boot, edge)
 
 
-def _segment_and_anchor(work, n_boot):
+def _segment_and_anchor(work, n_boot, progress=None):
     """Segmentation and metaxylem anchor. Falls back to a single central vessel when no ring is
     found and the section looks like a thin-walled root with a dark stele."""
     seg = SG.segment(work)
+    report_stage(progress, 1)
     try:
         return seg, _polyarch_anchor(seg, n_boot)
     except AnalysisError as polyarch_error:
@@ -282,18 +292,20 @@ def _figure(seg, labels, section, masks, mx, min_vessel, lacunae, ell, bounds, w
             'lacunae_count': int(n_lac), 'lacunae_area_px': int(shown.sum())}
 
 
-def analyse_section(image, pixel_size_um=None, n_boot=B.N_BOOT, walled_lacunae=True, scale=None):
+def analyse_section(image, pixel_size_um=None, n_boot=B.N_BOOT, walled_lacunae=True, scale=None, progress=None):
     """Segment and measure one cross-section (BGR image at its original resolution).
 
     Returns the state of the analysis: working image and scale, segmentation, anchor ellipse,
     boundaries, zone masks, cell labels after the second pass, damaged regions, lacunae, figure.
     Lengths inside the state are in working pixels; `scale` converts them back.
     """
+    report_stage(progress, 0)
     work, scale, photometry = prepare(image, scale)
     work_pixel_um = pixel_size_um / scale if pixel_size_um else None
-    seg, found = _segment_and_anchor(work, n_boot)
+    seg, found = _segment_and_anchor(work, n_boot, progress)
     section, mx, min_vessel, anchor, gray, bounds, masks, ell, prof = found
     rho = B.rho_field(section.shape, ell)
+    report_stage(progress, 2)
     labels, recovered, counts = _second_pass(np.asarray(seg['labels']), gray, section, masks, rho, bounds,
                                              walled_lacunae)
     damage = D.damaged_regions(gray, section, rho, D.phi_field(section.shape, ell), bounds['px_per_rho'])

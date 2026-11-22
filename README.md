@@ -68,6 +68,23 @@ zone masks, anchor ellipse, boundaries, ...) for further analysis.
 Every image is resampled so that the root is about 766 px across before analysis, and all
 results are converted back to the original image. An analysis takes about 20 s on a laptop.
 
+## Web app
+
+The `web/` folder is a static web page that runs the same package in the browser with
+[Pyodide](https://pyodide.org): the image stays on the user's computer, and nothing needs to be
+installed. The GitHub Actions workflow `pages.yml` packs the package (`tools/build_web.py`) and
+publishes the page with GitHub Pages. To try it locally:
+
+```bash
+python3 tools/build_web.py
+python3 -m http.server 8000 --directory web
+```
+
+then open http://localhost:8000.
+
+Results in the browser can differ by a few cells from a local run, because Pyodide ships its
+own versions of OpenCV, NumPy and scikit-image.
+
 ## Package layout
 
 | Module | Role |
@@ -94,3 +111,7 @@ RHIZOFIT_TEST_IMAGE=section.jpg RHIZOFIT_TEST_PIXEL_SIZE=1.266 python -m pytest 
 ```
 
 The second command also runs the full analysis on a micrograph of your own.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

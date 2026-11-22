@@ -7,6 +7,7 @@ name = "rhizofit"
 version = "1.0.0"
 description = "Anatomy of Poaceae root cross-sections from bright-field micrographs"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",

@@ -427,9 +427,8 @@ def analyze(image_path, pixel_size_um=None, n_boot=B.N_BOOT, progress=None, wall
     pixel_size_um = float(pixel_size_um) if pixel_size_um else None
     if pixel_size_um is not None and not 0 < pixel_size_um < 1000:
         raise A.AnalysisError('The pixel size must be a positive number of micrometres per pixel.')
-    _progress(progress, 'Analysing the section', 0.0)
-    st = A.analyse_section(A.read_image(image_path), pixel_size_um, n_boot, bool(walled_lacunae))
-    _progress(progress, 'Drawing figures', 0.0)
+    st = A.analyse_section(A.read_image(image_path), pixel_size_um, n_boot, bool(walled_lacunae), progress=progress)
+    A.report_stage(progress, 3)
     census = A.census(st)
     zone_area = {z: float(np.count_nonzero(st['masks'][m])) for z, m in zip(ZONES, ZONE_MASKS)}
     areas = A.cell_areas(st['labels'], st['masks'], st['mx'])
@@ -446,18 +445,13 @@ def analyze(image_path, pixel_size_um=None, n_boot=B.N_BOOT, progress=None, wall
          'png': _chart_composition(zone_area)},
     ]
     tables = build_tables(st, census, zone_area, areas)
-    _progress(progress, 'Drawing figures', 1.0)
+    A.report_stage(progress, 3, 1.0)
     return {'images': build_images(st), 'charts': charts, 'tables': tables,
             'summary': {'cells_observed': sum(c['observed'] for c in census.values()),
                         'cells_estimated': sum(c['total'] for c in census.values()),
                         'boundaries': {k: st['bounds'][k] for k in ('pith', 'endo_inner', 'endo_outer',
                                                                     'cortex_transition', 'edge')},
                         'pixel_size_um': pixel_size_um, 'analysis_scale': st['scale']}}
-
-
-def _progress(progress, stage, fraction):
-    if progress is not None:
-        progress(stage, float(fraction))
 
 
 def _csv(table):
