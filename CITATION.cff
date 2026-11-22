@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use RhizoFit, please cite it as below."
+title: "RhizoFit: root anatomy of Poaceae from freehand cross-sections"
+type: software
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/Nikos-Unilasalle/rhizofit"
+url: "https://nikos-unilasalle.github.io/rhizofit/"
+authors:
+  - family-names: Priniotakis
+    given-names: Nicolas
+    affiliation: UniLaSalle
+    orcid: "https://orcid.org/0000-0002-8054-0204"
+  - family-names: Faucon
+    given-names: Michel Pierre
+    affiliation: UniLaSalle
+    orcid: "https://orcid.org/0000-0001-5448-7932"
+keywords:
+  - root anatomy
+  - root phenotyping
+  - Poaceae
+  - image analysis

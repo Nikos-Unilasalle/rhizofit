@@ -1,0 +1,12 @@
+{
+  "title": "RhizoFit: root anatomy of Poaceae from freehand cross-sections",
+  "upload_type": "software",
+  "description": "RhizoFit measures the anatomy of Poaceae root cross-sections (maize, rice, sorghum, millet) on bright-field micrographs of hand-cut sections, without training data or annotation. It returns tissue boundaries with confidence intervals, cell counts per tissue, metaxylem vessels, cortical cell files and aerenchyma fraction. It runs as a Python package, from the command line, or in the browser.",
+  "creators": [
+    {"name": "Priniotakis, Nicolas", "affiliation": "UniLaSalle", "orcid": "0000-0002-8054-0204"},
+    {"name": "Faucon, Michel Pierre", "affiliation": "UniLaSalle", "orcid": "0000-0001-5448-7932"}
+  ],
+  "license": "MIT",
+  "keywords": ["root anatomy", "root phenotyping", "Poaceae", "metaxylem", "aerenchyma", "image analysis", "stereology"],
+  "access_right": "open"
+}
