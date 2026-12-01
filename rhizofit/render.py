@@ -38,6 +38,7 @@ SECTION_OUTLINE_PT = 1.5
 ENDO_RING_PT = 1.2
 LACUNA_PT = 0.35
 LACUNA_COLOUR = (51, 51, 51)
+LOSS_COLOUR = (150, 150, 155)
 ZONE_KEYS = {'pith': 'pith_mask', 'vascular': 'vascular_mask', 'endodermis': 'endodermis_mask',
              'inner_cortex': 'inner_cortex_mask', 'outer_cortex': 'outer_cortex_mask',
              'rhizodermis': 'rhizodermis_mask'}
@@ -112,14 +113,14 @@ def _blend(canvas, mask, colour, alpha):
     canvas[mask] = ((1.0 - alpha) * canvas[mask] + alpha * np.array(colour, dtype=np.float32)).astype(np.uint8)
 
 
-def _hatch_lacunae(canvas, lacunae):
+def _hatch_lacunae(canvas, lacunae, colour=LACUNA_COLOUR, rising=True):
     h, w = lacunae.shape
     canvas[lacunae] = (255, 255, 255)
     yy, xx = np.indices((h, w))
-    canvas[((xx + yy) % 7 == 0) & lacunae] = LACUNA_COLOUR
+    canvas[(((xx + yy) if rising else (xx - yy)) % 7 == 0) & lacunae] = colour
     cnts, _ = cv2.findContours(lacunae.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     if cnts:
-        cv2.drawContours(canvas, cnts, -1, LACUNA_COLOUR, max(1, int(round(LACUNA_PT * PT_TO_PX))), cv2.LINE_AA)
+        cv2.drawContours(canvas, cnts, -1, colour, max(1, int(round(LACUNA_PT * PT_TO_PX))), cv2.LINE_AA)
 
 
 def _width_2x(pt, minimum=1):
@@ -175,7 +176,7 @@ def _draw_walls(labels, props, tissue, section, anchor, endo_outer, vessel_mask)
 
 
 def render(labels, section, zones, lacunae, ellipses, vessel_mask, tissue, props, anchor, endo_outer,
-           pixel_size_um=None):
+           pixel_size_um=None, losses=None):
     """The histological figure (BGR) at the size of the label map.
 
     `zones` maps tissue names to zone masks, `anchor` is (cx, cy, major semi-axis, minor
@@ -193,6 +194,8 @@ def render(labels, section, zones, lacunae, ellipses, vessel_mask, tissue, props
         _blend(canvas, labels == p.label, TISSUES[tissue[p.label]]['fill'], CELL_OPACITY)
     if lacunae.any():
         _hatch_lacunae(canvas, lacunae)
+    if losses is not None and losses.any():
+        _hatch_lacunae(canvas, losses, LOSS_COLOUR, rising=False)
 
     colour2, alpha2 = _draw_walls(labels, props, tissue, section, anchor, endo_outer, vessel_mask)
     colour1 = cv2.resize(colour2, (w, h), interpolation=cv2.INTER_AREA)
@@ -213,7 +216,7 @@ def render(labels, section, zones, lacunae, ellipses, vessel_mask, tissue, props
     return figure
 
 
-def with_legend(figure, lacunae_shown=True):
+def with_legend(figure, lacunae_shown=True, losses_shown=False):
     """The figure with a colour key on its right."""
     h, w = figure.shape[:2]
     out = np.full((h, w + LEGEND_WIDTH, 3), 255, np.uint8)
@@ -225,11 +228,15 @@ def with_legend(figure, lacunae_shown=True):
     keys = ('rhizodermis', 'outer_cortex', 'inner_cortex', 'endodermis', 'vascular', 'metaxylem', 'pith')
     items = [(TISSUES[k]['label'], TISSUES[k]['fill'], TISSUES[k]['wall'], False) for k in keys]
     if lacunae_shown:
-        items.insert(3, ('Lacunae (aerenchyma)', (255, 255, 255), LACUNA_COLOUR, True))
+        items.insert(3, ('Lacunae (aerenchyma)', (255, 255, 255), LACUNA_COLOUR, 'rising'))
+    if losses_shown:
+        items.insert(4, ('Preparation losses', (255, 255, 255), LOSS_COLOUR, 'falling'))
     for name, fill, wall, hatched in items:
         cv2.rectangle(out, (w + 20, y - 12), (w + 55, y + 8), fill, -1)
-        if hatched:
+        if hatched == 'rising':
             cv2.line(out, (w + 22, y + 6), (w + 53, y - 10), LACUNA_COLOUR, 1, cv2.LINE_AA)
+        elif hatched == 'falling':
+            cv2.line(out, (w + 22, y - 10), (w + 53, y + 6), LOSS_COLOUR, 1, cv2.LINE_AA)
         cv2.rectangle(out, (w + 20, y - 12), (w + 55, y + 8), wall, 1, cv2.LINE_AA)
         cv2.putText(out, name, (w + 64, y + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (30, 30, 40), 1, cv2.LINE_AA)
         y += 28

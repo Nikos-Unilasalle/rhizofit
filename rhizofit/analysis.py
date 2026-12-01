@@ -9,6 +9,7 @@ from . import boundaries as B
 from . import cell_files as CF
 from . import census as CS
 from . import damage as D
+from . import lacunae as LC
 from . import photometry as PH
 from . import recovery as RC
 from . import render as RD
@@ -274,22 +275,24 @@ def _second_pass(labels, gray, section, masks, rho, bounds, walled_lacunae):
                                'walled_lacunae': n_walled if walled_lacunae else None}
 
 
-def _figure(seg, labels, section, masks, mx, min_vessel, lacunae, ell, bounds, work_pixel_um):
-    """Histological figure, endodermis estimate and lacuna statistics."""
+def _figure(seg, labels, section, masks, mx, min_vessel, lacunae, losses, ell, bounds, work_pixel_um):
+    """Histological figure, endodermis estimate and lacuna statistics (aerenchyma and preparation losses)."""
     zones = {k: np.asarray(masks[m], bool) for k, m in RD.ZONE_KEYS.items()}
     ellipses, vessel_mask = RD.vessel_ellipses(mx, int(min_vessel))
     tissue, props = RD.assign_tissues(labels, zones, vessel_mask)
     rep = B.anchor_report(ell)
     endo_obs, endo_total, endo_length = RD.endodermis_count(props, tissue, rep['major_axis'], rep['minor_axis'],
                                                             bounds['endo_outer'])
-    shown = (zones['inner_cortex'] | zones['outer_cortex']) & (section if section.any() else True) & lacunae
+    in_cortex = (zones['inner_cortex'] | zones['outer_cortex']) & (section if section.any() else True)
+    shown, lost = in_cortex & lacunae, in_cortex & losses
     anchor = (rep['center_x'], rep['center_y'], rep['major_axis'], rep['minor_axis'], rep['tilt_angle_deg'])
     figure = RD.render(labels, section, zones, shown, ellipses, vessel_mask, tissue, props, anchor,
-                       bounds['endo_outer'], work_pixel_um)
-    n_lac = cv2.connectedComponents(shown.astype(np.uint8))[0] - 1
-    return {'figure': figure, 'figure_with_legend': RD.with_legend(figure),
+                       bounds['endo_outer'], work_pixel_um, losses=lost)
+    count = lambda m: cv2.connectedComponents(m.astype(np.uint8))[0] - 1  # noqa: E731
+    return {'figure': figure, 'figure_with_legend': RD.with_legend(figure, losses_shown=bool(lost.any())),
             'endodermis': (endo_obs, endo_total, round(endo_length, 2)),
-            'lacunae_count': int(n_lac), 'lacunae_area_px': int(shown.sum())}
+            'lacunae_count': int(count(shown)), 'lacunae_area_px': int(shown.sum()),
+            'losses_count': int(count(lost)), 'losses_area_px': int(lost.sum())}
 
 
 def analyse_section(image, pixel_size_um=None, n_boot=B.N_BOOT, walled_lacunae=True, scale=None, progress=None):
@@ -310,7 +313,9 @@ def analyse_section(image, pixel_size_um=None, n_boot=B.N_BOOT, walled_lacunae=T
                                              walled_lacunae)
     damage = D.damaged_regions(gray, section, rho, D.phi_field(section.shape, ell), bounds['px_per_rho'])
     lacunae = cortical_lacunae(labels, masks, mx, damage['torn'] | damage['blurred'])
-    fig = _figure(seg, labels, section, masks, mx, min_vessel, lacunae, ell, bounds, work_pixel_um)
+    cortex = np.asarray(masks['inner_cortex_mask'], bool) | np.asarray(masks['outer_cortex_mask'], bool)
+    lacunae, losses, lacuna_rows = LC.classify_lacunae(lacunae, gray, labels, rho, ell, bounds, cortex)
+    fig = _figure(seg, labels, section, masks, mx, min_vessel, lacunae, losses, ell, bounds, work_pixel_um)
     try:
         cell_files = CF.cortical_cell_files(labels, section, ell, bounds['endo_outer'], bounds['rhizo_layer_px'])
     except ValueError:
@@ -319,7 +324,8 @@ def analyse_section(image, pixel_size_um=None, n_boot=B.N_BOOT, walled_lacunae=T
             'min_vessel_area': min_vessel, 'masks': masks, 'ell': ell, 'prof': prof, 'labels': labels,
             'recovered': recovered, 'second_pass': counts, 'cell_files': cell_files, 'fig': fig,
             'pixel_size_um': pixel_size_um, 'scale': scale, 'rho': rho, 'photometry': photometry,
-            'damage': damage, 'anchor': anchor, 'lacunae': lacunae}
+            'damage': damage, 'anchor': anchor, 'lacunae': lacunae, 'preparation_losses': losses,
+            'lacuna_classes': lacuna_rows}
 
 
 def rhizodermis_by_outline(section, layer_px):

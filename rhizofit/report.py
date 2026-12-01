@@ -129,7 +129,7 @@ def build_images(st):
         ('recovered', 'Recovered faint cells', 'Segmentation',
          f'{st['second_pass']['recovered']} pale cortex cells found by a second pass (illumination flattened, dark wall '
          f'lines, watershed). Checked against the expected cell size at their ρ: {st['second_pass']['split']} clusters split, '
-         f'{st['second_pass']['filled']} small empty regions turned into cells. What stays empty is aerenchyma.',
+         f'{st['second_pass']['filled']} small empty regions turned into cells. What stays empty is a lacuna, then judged as aerenchyma or preparation loss.',
          _img_recovered(st)),
         ('anchor', 'Metaxylem anchor', 'Geometry',
          'Metaxylem vessels and the ellipse fitted around their ring (ρ = 1), with the stele centre.',
@@ -143,7 +143,7 @@ def build_images(st):
          'Zones from the measured boundaries; the rhizodermis follows the real section outline.',
          _img_zones(st)),
         ('publication', 'Publication figure', 'Results',
-         'Cells coloured by tissue, regularised metaxylem, hatched cortical lacunae.',
+         'Cells coloured by tissue, regularised metaxylem, aerenchyma hatched in dark grey and probable preparation losses in light grey.',
          st['fig']['figure_with_legend']),
     )
     return [{'id': i, 'title': t, 'group': g, 'caption': c, 'png': _png(np.asarray(img))}
@@ -352,7 +352,10 @@ def build_tables(st, census, zone_area, areas):
           f'under the rhizodermis, interquartile {st["cell_files"][1]:.0f}-{st["cell_files"][2]:.0f}')
          if st['cell_files'] else 'no cell chain across the cortex'],
         ['Cortical lacunae (%AA)', _num(100 * lac / max(cortex, 1), 1), '% of cortex',
-         f"{st['fig']['lacunae_count']} lacunae"],
+         f"{st['fig']['lacunae_count']} lacunae kept as aerenchyma"],
+        ['Probable preparation losses', _num(100 * float(st['fig'].get('losses_area_px', 0)) / max(cortex, 1), 1),
+         '% of cortex', f"{st['fig'].get('losses_count', 0)} lacunae open to the slide, detached from the stele "
+         'or isolated against the endodermis; not counted as aerenchyma'],
         ['Total xylem vessel area (XVA)', _num(sum(v['reg'] for v in vessels) * ar, 0), unit_a,
          'after elliptical regularisation'],
         ['Section tilt', _num(B.major_axis_tilt_deg(ell), 1), '°', 'direction of the anchor ellipse\'s major axis'],
