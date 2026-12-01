@@ -1,4 +1,4 @@
-"""Correction of uneven illumination and weak contrast.
+"""Correction of image polarity, uneven illumination and weak contrast.
 
 The segmentation thresholds grey levels, so a micrograph with a lighting gradient or a weak
 exposure is corrected first. Both corrections apply only beyond a threshold; a well-exposed,
@@ -6,6 +6,9 @@ evenly lit micrograph is left unchanged.
 
   backdrop      untextured pixels connected to the image border (the slide around the root);
                 lumens are untextured too but enclosed by tissue, so they are not taken
+  polarity      the method expects dark walls on a bright slide (bright field); an image whose
+                backdrop is darker than the tissue (laser ablation tomography, dark field,
+                fluorescence: bright walls on a dark background) is inverted first
   illumination  a quadratic surface fitted to the backdrop (robustly, outliers trimmed); when it
                 varies by more than MAX_FLAT_VARIATION under the root, the image is divided by it
                 (rescaled to its median, so the backdrop keeps its level)
@@ -22,6 +25,7 @@ MIN_CONTRAST = 120.0            # grey levels from the backdrop to the darkest w
 WALL_PERCENTILE = 2
 TISSUE_MARGIN = 15              # grey levels under the backdrop: tissue
 MAX_STRETCH = 6.0
+DARK_BACKDROP_POSITION = 0.25   # backdrop below this fraction of the 1st-99th percentile range: dark
 FIT_SAMPLES = 20000
 TRIM_MADS = 2.5
 
@@ -69,13 +73,33 @@ def fit_illumination(gray, backdrop, rng=None):
     return (_design(xx.ravel().astype(float), yy.ravel().astype(float), gray.shape) @ coef).reshape(gray.shape)
 
 
+def dark_background(gray, backdrop):
+    """True when the slide around the root lies in the darkest quarter of the image's grey range.
+
+    In bright field the slide is near the top of the range and the walls near the bottom; pale
+    lumens may be brighter than the slide, so the backdrop is placed within the 1st-99th
+    percentile range rather than compared with the tissue. Without a backdrop, the image border
+    stands for it."""
+    if backdrop.mean() >= MIN_BACKDROP_SHARE:
+        level = float(np.median(gray[backdrop]))
+    else:
+        level = float(np.median(np.concatenate([gray[0], gray[-1], gray[:, 0], gray[:, -1]])))
+    low, high = np.percentile(gray, (1, 99))
+    return high > low and (level - low) / (high - low) < DARK_BACKDROP_POSITION
+
+
 def normalise(img):
     """(normalised BGR uint8 image, report dict). The input is not modified."""
-    f = img.astype(np.float32)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
     backdrop = backdrop_mask(gray)
+    inverted = dark_background(gray, backdrop)
+    if inverted:
+        img = 255 - img
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        backdrop = backdrop_mask(gray)
+    f = img.astype(np.float32)
     report = {'backdrop_share': float(backdrop.mean()), 'flat_field': False, 'stretch': 1.0,
-              'illumination_variation': None}
+              'illumination_variation': None, 'inverted': bool(inverted)}
     surface = fit_illumination(gray, backdrop)
     if surface is not None:
         under = ~backdrop

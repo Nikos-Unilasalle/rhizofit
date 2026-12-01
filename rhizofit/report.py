@@ -294,6 +294,8 @@ def _photometry_note(rep):
     if not rep:
         return 'none'
     done = []
+    if rep.get('inverted'):
+        done.append('inverted (bright walls on a dark background)')
     if rep.get('flat_field'):
         done.append(f"uneven lighting flattened ({100 * rep['illumination_variation']:.0f} % across the root)")
     if rep.get('stretch', 1.0) > 1.0:
