@@ -2,6 +2,8 @@
 
 RhizoFit measures the anatomy of Poaceae root cross-sections (maize, rice, sorghum, millet) on
 bright-field micrographs of hand-cut sections. It needs no training data and no annotation.
+Images with bright walls on a dark background (laser ablation tomography, dark field,
+fluorescence) are recognised and inverted automatically.
 
 From one image it returns:
 
@@ -9,7 +11,9 @@ From one image it returns:
   rhizodermis), with bootstrap confidence intervals;
 - the number of cells in each tissue, including the cells the segmentation missed;
 - the metaxylem vessels (count, areas, diameters) and the total xylem vessel area;
-- the number of cortical cell files and the aerenchyma fraction of the cortex;
+- the number of cortical cell files and the aerenchyma fraction of the cortex, with the lacunae
+  that look like preparation losses (open tears, cortex detached from the stele, isolated gaps
+  against the endodermis) reported apart;
 - a histological rendering of the section, step-by-step images, charts and CSV tables.
 
 ## How it works
@@ -20,7 +24,10 @@ boundaries are change points of two radial profiles measured without segmentatio
 darkness and the stereological mean intercept of the cells. Cells are then segmented between
 the walls. Each tissue is counted from the density of its segmented cells (by lumens in the
 stele, by its perimeter for the endodermis), and torn or blurred parts of the section are
-completed from the healthy parts of the same layers.
+completed from the healthy parts of the same layers. Cortical lacunae are checked against the
+pattern of lysigenous aerenchyma (several radial channels in the mid cortex, sparing the
+innermost cortical layer and the outer cortex); those that break it are reported as probable
+preparation losses rather than aerenchyma.
 
 The method is described in the accompanying article.
 
