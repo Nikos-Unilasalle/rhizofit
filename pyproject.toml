@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rhizofit"
-version = "1.1.0"
+version = "1.1.1"
 description = "Root anatomy of polyarch cereals from bright-field micrographs of freehand cross-sections"
 readme = "README.md"
 license = "MIT"

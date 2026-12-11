@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use RhizoFit, please cite it as below."
 title: "RhizoFit: a geometry-guided method for measuring the root anatomy of polyarch cereals on cross-sections of variable quality"
 type: software
-version: 1.1.0
+version: 1.1.1
 license: MIT
 repository-code: "https://github.com/Nikos-Unilasalle/rhizofit"
 url: "https://nikos-unilasalle.github.io/rhizofit/"
