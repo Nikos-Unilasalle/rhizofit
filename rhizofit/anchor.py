@@ -13,7 +13,16 @@ Each candidate ring is then scored on four criteria in [0, 1]:
   elongation   median minor/major axis ratio of the members
 
 The score is their geometric mean, so a ring that fails one criterion loses. The ring with the
-highest score over all searches is the anchor.
+highest score over all searches is the anchor, unless it is ragged.
+
+Ragged rings. A ring of lysigenous aerenchyma lacunae, regular and much larger than the vessels,
+can win on all four criteria and crowd the vessels out of the largest candidates. A vessel lumen,
+bounded by a lignified wall, is convex; a lacuna left by collapsed cortical cells is not. When the
+median solidity (area / convex hull area) of the winning ring's members is below CONVEX_MIN, the
+search is run again on the largest convex candidates only. Its best ring replaces the ragged one
+when it lies where the vessels of a ring of lacunae must be: concentric with it (centres within
+RADIUS_TOL of its radius) and inside it, at no less than INNER_RING_MIN of its radius (a compact
+cluster of pith or cortex cells is smaller).
 """
 import itertools
 import math
@@ -33,6 +42,8 @@ CIRC_MIN = 0.3            # blobs less round than this are not vessel candidates
 SIZE_RATIO = 2.0          # members of a ring differ in area by at most this factor
 RADIUS_TOL = 0.25         # ... and lie within this relative distance of the circle
 MAX_BLOBS = 40            # largest candidates considered
+CONVEX_MIN = 0.9          # median member solidity below which a ring is ragged (aerenchyma, not vessels)
+INNER_RING_MIN = 0.3      # a vessel ring replacing a ragged ring is at least this fraction of its radius
 MIN_CONTOUR = 5           # points needed to fit an ellipse
 
 
@@ -183,20 +194,38 @@ def _elongation(component):
     return min(a1, a2) / max(a1, a2, 1e-9)
 
 
+def _solidity(component):
+    """Area / convex hull area of one blob (uint8 0/1); 1 for a convex blob."""
+    cnts, _ = cv2.findContours(component, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    c = max(cnts, key=len)
+    hull = cv2.contourArea(cv2.convexHull(c))
+    return float(np.clip(cv2.contourArea(c) / hull, 0, 1)) if hull > 0 else 0.0
+
+
 def _crop(lab, i):
     ys, xs = np.nonzero(lab == i)
     return (lab[ys.min():ys.max() + 1, xs.min():xs.max() + 1] == i).astype(np.uint8)
 
 
-def _blobs(mask, floor):
-    """The MAX_BLOBS largest round blobs of at least `floor` px."""
+def _blobs(mask, floor, convex=False):
+    """The MAX_BLOBS largest round blobs of at least `floor` px; with `convex`, the MAX_BLOBS
+    largest of those whose solidity is at least CONVEX_MIN."""
     binary = (np.asarray(mask) > 0).astype(np.uint8)
     lab, rows = blob_table(binary)
-    rows = sorted((r for r in rows if r[1] >= floor and r[2] >= CIRC_MIN), key=lambda r: -r[1])[:MAX_BLOBS]
-    ids = np.array([r[0] for r in rows], int)
-    return {'labels': lab, 'ids': ids, 'areas': np.array([r[1] for r in rows], float),
-            'centroids': np.array([r[3] for r in rows], float).reshape(-1, 2),
-            'elongation': np.array([_elongation(np.pad(_crop(lab, i), 1)) for i in ids], float)}
+    rows = sorted((r for r in rows if r[1] >= floor and r[2] >= CIRC_MIN), key=lambda r: -r[1])
+    kept, solidity = [], []
+    for r in rows:
+        if len(kept) == MAX_BLOBS:
+            break
+        sol = _solidity(np.pad(_crop(lab, r[0]), 1))
+        if not convex or sol >= CONVEX_MIN:
+            kept.append(r)
+            solidity.append(sol)
+    ids = np.array([r[0] for r in kept], int)
+    return {'labels': lab, 'ids': ids, 'areas': np.array([r[1] for r in kept], float),
+            'centroids': np.array([r[3] for r in kept], float).reshape(-1, 2),
+            'elongation': np.array([_elongation(np.pad(_crop(lab, i), 1)) for i in ids], float),
+            'convexity': np.array(solidity, float)}
 
 
 def candidate_rings(blobs):
@@ -222,34 +251,56 @@ def _vote(crit):
 
 
 def criteria(blobs, members, centre, lumen_area):
-    """The four criteria of one ring and their geometric mean ('score')."""
+    """The four criteria of one ring, their geometric mean ('score') and the median solidity of
+    its members ('convexity', not part of the score)."""
     regularity, _ = angular_regularity(blobs['centroids'][members], centre)
     crit = {'regularity': float(regularity),
             'support': 1 - 2 / len(members),
             'contrast': max(0.0, 1 - lumen_area / float(np.median(blobs['areas'][members]))),
             'elongation': float(np.median(blobs['elongation'][members]))}
     crit['score'] = _vote(crit)
+    crit['convexity'] = float(np.median(blobs['convexity'][members]))
     return crit
+
+
+def _best_ring(candidate_masks, lumen_area, floor, convex):
+    best = None
+    for search, mask in candidate_masks.items():
+        if mask is None:
+            continue
+        blobs = _blobs(mask, floor, convex)
+        for ring in candidate_rings(blobs):
+            crit = criteria(blobs, ring['members'], ring['centre'], lumen_area)
+            if best is None or crit['score'] > best[0]['score']:
+                best = (crit, search, ring, blobs)
+    return best
+
+
+def _inside(ring, ragged):
+    """Whether `ring` is concentric with the ragged ring and inside it, but not a compact cluster."""
+    offset = float(np.hypot(*(np.asarray(ring['centre']) - ragged['centre'])))
+    return (offset <= RADIUS_TOL * ragged['radius']
+            and INNER_RING_MIN * ragged['radius'] <= ring['radius'] < ragged['radius'])
 
 
 def best_anchor(candidate_masks, lumen_area, floor):
     """The best-scoring ring over all searches, or None.
 
-    `candidate_masks` maps a search name to its vessel-candidate mask. Returns {'search', 'mask',
-    'count', 'centre', 'radius', 'criteria'}.
+    `candidate_masks` maps a search name to its vessel-candidate mask. A ragged winner (median
+    member solidity below CONVEX_MIN: aerenchyma lacunae) is replaced by the best ring among the
+    convex candidates when that ring is concentric with it and inside it (see _inside). Returns {'search', 'mask', 'count', 'centre', 'radius',
+    'criteria'}; criteria['ragged_ring_replaced'] tells whether the replacement happened.
     """
-    best = None
-    for search, mask in candidate_masks.items():
-        if mask is None:
-            continue
-        blobs = _blobs(mask, floor)
-        for ring in candidate_rings(blobs):
-            crit = criteria(blobs, ring['members'], ring['centre'], lumen_area)
-            if best is None or crit['score'] > best[0]['score']:
-                best = (crit, search, ring, blobs)
+    best = _best_ring(candidate_masks, lumen_area, floor, convex=False)
+    replaced = False
+    if best is not None and best[0]['convexity'] < CONVEX_MIN:
+        convex = _best_ring(candidate_masks, lumen_area, floor, convex=True)
+        if convex is not None and _inside(convex[2], best[2]):
+            best, replaced = convex, True
     if best is None:
         return None
     crit, search, ring, blobs = best
+    crit = {**crit, 'ragged_ring_replaced': replaced}
     lab = blobs['labels']
     keep = np.zeros(lab.max() + 1, bool)
     keep[blobs['ids'][ring['members']]] = True

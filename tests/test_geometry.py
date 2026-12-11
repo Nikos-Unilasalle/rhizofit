@@ -42,6 +42,26 @@ def test_best_anchor_finds_every_vessel_of_a_ring():
     assert np.allclose(best['centre'], [200, 200], atol=1)
 
 
+def aerenchyma_mask(size=700, n_vessels=22, n_lacunae=20):
+    """A ring of small round vessels inside a ring of large ragged lacunae, as in a root with
+    lysigenous aerenchyma: the lacunae outnumber the free places among the largest candidates."""
+    out = ring_mask(n_vessels, ring_radius=110, vessel_radius=11, size=size)
+    yy, xx = np.indices((size, size))
+    for k in range(n_lacunae):
+        t = 2 * np.pi * k / n_lacunae
+        cx, cy = size / 2 + 270 * np.cos(t), size / 2 + 270 * np.sin(t)
+        r, a = np.hypot(xx - cx, yy - cy), np.arctan2(yy - cy, xx - cx)
+        out[r <= 34 * (1 - 0.35 * (np.cos(5 * a) > 0.3))] = 255   # five deep notches
+    return out
+
+
+def test_ring_of_ragged_lacunae_gives_way_to_the_vessels():
+    best = anchor.best_anchor({'whole': aerenchyma_mask()}, lumen_area=50, floor=100)
+    assert best['criteria']['ragged_ring_replaced']
+    assert best['count'] == 22
+    assert best['radius'] == pytest.approx(110, rel=0.05)
+
+
 def test_anchor_ellipse_of_a_circular_ring_is_a_circle():
     cx, cy, a, b, _ = boundaries.anchor_ellipse(ring_mask())
     assert (cx, cy) == pytest.approx((200, 200), abs=1)
