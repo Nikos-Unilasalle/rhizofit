@@ -1,7 +1,7 @@
 # RhizoFit
 
-RhizoFit measures the anatomy of Poaceae root cross-sections (maize, rice, sorghum, millet) on
-bright-field micrographs of hand-cut sections. It needs no training data and no annotation.
+RhizoFit measures the root anatomy of polyarch cereals (validated on maize, sorghum and pearl
+millet) on bright-field micrographs of freehand cross-sections. It needs no training data and no annotation.
 Images with bright walls on a dark background (laser ablation tomography, dark field,
 fluorescence) are recognised and inverted automatically.
 
@@ -33,10 +33,11 @@ The method is described in the accompanying article.
 
 ## Domain of validity
 
-- Polyarch roots with a ring of at least three metaxylem vessels (maize, rice, sorghum, millet),
-  or thin-walled roots with a single large central vessel (wheat).
+- Polyarch roots with a ring of at least three metaxylem vessels. The method was validated on
+  maize, sorghum and pearl millet and should apply to rice. Thin-walled roots with a single large
+  central vessel (wheat) are also accepted, but this case has not been validated.
 - Bright-field images with dark walls on a bright slide. Images with bright walls on a dark
-  background (e.g. laser ablation tomography) must be inverted first.
+  background (e.g. laser ablation tomography) are inverted automatically.
 - Dicotyledons are out of scope. When no centred ring of vessels is found, the image is not
   analysed and an explicit message is returned.
 
