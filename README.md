@@ -21,7 +21,8 @@ From one image it returns:
 The analysis is anchored on the ring of metaxylem vessels. Its outer envelope defines an
 elliptical coordinate rho (rho = 1 on the ring), and the section is unwrapped along rho. A
 regular ring of aerenchyma lacunae, whose ragged outlines set it apart from the convex vessel
-lumens, is not taken for the metaxylem. Tissue
+lumens, is not taken for the metaxylem, nor is a ring of round pith cells nested inside the
+vessels: an enclosing ring with larger lumens, better centred on the section, takes precedence. Tissue
 boundaries are change points of two radial profiles measured without segmentation: wall
 darkness and the stereological mean intercept of the cells. Cells are then segmented between
 the walls. Each tissue is counted from the density of its segmented cells (by lumens in the
