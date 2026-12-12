@@ -62,6 +62,44 @@ def test_ring_of_ragged_lacunae_gives_way_to_the_vessels():
     assert best['radius'] == pytest.approx(110, rel=0.05)
 
 
+def nested_rings_mask(size=700):
+    """Eight small round pith cells, off-centre, inside a ring of twenty large vessels elongated
+    along the radius: the round pith ring scores best, the vessel ring holds the larger lumens."""
+    yy, xx = np.indices((size, size))
+    out = np.zeros((size, size), np.uint8)
+    for k in range(8):
+        t = 2 * np.pi * k / 8
+        cx, cy = size / 2 + 30 + 60 * np.cos(t), size / 2 + 60 * np.sin(t)
+        out[np.hypot(xx - cx, yy - cy) <= 12] = 255
+    for k in range(20):
+        t = 2 * np.pi * k / 20
+        cx, cy = size / 2 + 220 * np.cos(t), size / 2 + 220 * np.sin(t)
+        u = (xx - cx) * np.cos(t) + (yy - cy) * np.sin(t)
+        v = -(xx - cx) * np.sin(t) + (yy - cy) * np.cos(t)
+        out[(u / 26) ** 2 + (v / 15) ** 2 <= 1] = 255
+    return out
+
+
+def disc(size, centre, radius):
+    yy, xx = np.indices((size, size))
+    return np.hypot(xx - centre[0], yy - centre[1]) <= radius
+
+
+def test_pith_ring_gives_way_to_the_enclosing_vessel_ring():
+    best = anchor.best_anchor({'whole': nested_rings_mask()}, lumen_area=50, floor=100,
+                              section=disc(700, (350, 350), 330))
+    assert best['criteria']['enclosing_ring_preferred']
+    assert best['count'] == 20
+    assert best['radius'] == pytest.approx(220, rel=0.05)
+
+
+def test_enclosing_ring_off_the_section_centre_is_not_preferred():
+    best = anchor.best_anchor({'whole': nested_rings_mask()}, lumen_area=50, floor=100,
+                              section=disc(700, (380, 350), 330))
+    assert not best['criteria']['enclosing_ring_preferred']
+    assert best['count'] == 8
+
+
 def test_anchor_ellipse_of_a_circular_ring_is_a_circle():
     cx, cy, a, b, _ = boundaries.anchor_ellipse(ring_mask())
     assert (cx, cy) == pytest.approx((200, 200), abs=1)

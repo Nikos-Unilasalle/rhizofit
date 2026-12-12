@@ -206,7 +206,7 @@ def _boundaries(gray, section, mx, min_vessel, n_boot, stele_edge=None):
 def _polyarch_anchor(seg, n_boot):
     section = _section_of(seg)
     min_vessel = _vessel_floor(seg)
-    best = AN.best_anchor(seg['candidates'], _lumen_area(seg), min_vessel)
+    best = AN.best_anchor(seg['candidates'], _lumen_area(seg), min_vessel, seg['section'])
     if best is None:
         raise AnalysisError('No metaxylem ring was detected: no three large round lumens lie on a circle.')
     anchor = {'search': best['search'], 'count': best['count'], **best['criteria']}

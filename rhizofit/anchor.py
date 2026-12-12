@@ -23,6 +23,16 @@ search is run again on the largest convex candidates only. Its best ring replace
 when it lies where the vessels of a ring of lacunae must be: concentric with it (centres within
 RADIUS_TOL of its radius) and inside it, at no less than INNER_RING_MIN of its radius (a compact
 cluster of pith or cortex cells is smaller).
+
+Enclosing rings. In the pith, a ring of round cells can outscore the metaxylem ring around it:
+contrast saturates once lumens are a few times the ordinary lumen, while the vessels, often
+elongated along the radius, lose on elongation. Size and shape are therefore weighed together
+between the winner and the convex rings that contain it (inner circle inside the outer one): the
+ring kept is the one with the largest median member area times the geometric mean of regularity,
+support and elongation, among those scoring at least ENCLOSING_SCORE_MIN of the winner's score.
+The enclosing ring must also be better centred on the section than the winner: the metaxylem ring
+is concentric with the root outline, while rings mixing vessels with cortex cells of similar size
+drift off-centre.
 """
 import itertools
 import math
@@ -45,6 +55,7 @@ MAX_BLOBS = 40            # largest candidates considered
 CONVEX_MIN = 0.9          # median member solidity below which a ring is ragged (aerenchyma, not vessels)
 INNER_RING_MIN = 0.3      # a vessel ring replacing a ragged ring is at least this fraction of its radius
 MIN_CONTOUR = 5           # points needed to fit an ellipse
+ENCLOSING_SCORE_MIN = 0.9 # an enclosing ring replaces the winner only if it scores at least this fraction of it
 
 
 def _circularity(component, area):
@@ -263,17 +274,70 @@ def criteria(blobs, members, centre, lumen_area):
     return crit
 
 
-def _best_ring(candidate_masks, lumen_area, floor, convex):
-    best = None
+def _scored_rings(candidate_masks, lumen_area, floor, convex):
+    """Every candidate ring of every search with its criteria: [(criteria, search, ring, blobs)]."""
+    scored = []
     for search, mask in candidate_masks.items():
         if mask is None:
             continue
         blobs = _blobs(mask, floor, convex)
         for ring in candidate_rings(blobs):
-            crit = criteria(blobs, ring['members'], ring['centre'], lumen_area)
-            if best is None or crit['score'] > best[0]['score']:
-                best = (crit, search, ring, blobs)
+            scored.append((criteria(blobs, ring['members'], ring['centre'], lumen_area), search, ring, blobs))
+    return scored
+
+
+def _best_ring(scored):
+    best = None
+    for item in scored:
+        if best is None or item[0]['score'] > best[0]['score']:
+            best = item
     return best
+
+
+def _median_area(item):
+    _, _, ring, blobs = item
+    return float(np.median(blobs['areas'][ring['members']]))
+
+
+def _contains(outer, inner):
+    """Whether the circle of ring `outer` contains the circle of ring `inner`."""
+    offset = float(np.hypot(*(np.asarray(outer['centre']) - inner['centre'])))
+    return outer['radius'] > inner['radius'] and offset + inner['radius'] <= outer['radius']
+
+
+def _size_and_shape(item):
+    """Median member area times the geometric mean of regularity, support and elongation."""
+    crit = item[0]
+    shape = (max(crit['regularity'], SCORE_FLOOR) * max(crit['support'], SCORE_FLOOR)
+             * max(crit['elongation'], SCORE_FLOOR)) ** (1 / 3)
+    return _median_area(item) * shape
+
+
+def _section_centre(section):
+    """Centroid (x, y) of the section mask, or None when no section is given or it is empty."""
+    if section is None:
+        return None
+    ys, xs = np.nonzero(np.asarray(section))
+    return None if xs.size == 0 else np.array([xs.mean(), ys.mean()])
+
+
+def _enclosing_ring(best, scored, centre=None):
+    """The convex ring containing the winner that beats it, and every other such ring, on size and
+    shape together (see _size_and_shape), or None. With a section centre, only rings centred closer
+    to it than the winner are considered."""
+    floor = ENCLOSING_SCORE_MIN * best[0]['score']
+    offset = (lambda ring: float(np.hypot(*(np.asarray(ring['centre']) - centre)))) if centre is not None else None
+    found, value = None, _size_and_shape(best)
+    for item in scored:
+        crit, _, ring, _ = item
+        if crit['convexity'] < CONVEX_MIN or crit['score'] < floor or not _contains(ring, best[2]):
+            continue
+        if offset is not None and offset(ring) >= offset(best[2]):
+            continue
+        v = _size_and_shape(item)
+        if v > value:
+            found, value = item, v
+    return found
 
 
 def _inside(ring, ragged):
@@ -283,24 +347,31 @@ def _inside(ring, ragged):
             and INNER_RING_MIN * ragged['radius'] <= ring['radius'] < ragged['radius'])
 
 
-def best_anchor(candidate_masks, lumen_area, floor):
+def best_anchor(candidate_masks, lumen_area, floor, section=None):
     """The best-scoring ring over all searches, or None.
 
     `candidate_masks` maps a search name to its vessel-candidate mask. A ragged winner (median
     member solidity below CONVEX_MIN: aerenchyma lacunae) is replaced by the best ring among the
-    convex candidates when that ring is concentric with it and inside it (see _inside). Returns {'search', 'mask', 'count', 'centre', 'radius',
-    'criteria'}; criteria['ragged_ring_replaced'] tells whether the replacement happened.
+    convex candidates when that ring is concentric with it and inside it (see _inside). The winner
+    then gives way to an enclosing ring whose size and elongation together beat it and, when the
+    `section` mask is given, that is better centred on it (see _enclosing_ring). Returns {'search', 'mask', 'count', 'centre', 'radius', 'criteria'};
+    criteria['ragged_ring_replaced'] and criteria['enclosing_ring_preferred'] tell which applied.
     """
-    best = _best_ring(candidate_masks, lumen_area, floor, convex=False)
-    replaced = False
-    if best is not None and best[0]['convexity'] < CONVEX_MIN:
-        convex = _best_ring(candidate_masks, lumen_area, floor, convex=True)
-        if convex is not None and _inside(convex[2], best[2]):
-            best, replaced = convex, True
+    scored = _scored_rings(candidate_masks, lumen_area, floor, convex=False)
+    best = _best_ring(scored)
+    replaced = enclosed = False
     if best is None:
         return None
+    convex_scored = _scored_rings(candidate_masks, lumen_area, floor, convex=True)
+    if best[0]['convexity'] < CONVEX_MIN:
+        convex = _best_ring(convex_scored)
+        if convex is not None and _inside(convex[2], best[2]):
+            best, replaced = convex, True
+    outer = _enclosing_ring(best, scored + convex_scored, _section_centre(section))
+    if outer is not None:
+        best, enclosed = outer, True
     crit, search, ring, blobs = best
-    crit = {**crit, 'ragged_ring_replaced': replaced}
+    crit = {**crit, 'ragged_ring_replaced': replaced, 'enclosing_ring_preferred': enclosed}
     lab = blobs['labels']
     keep = np.zeros(lab.max() + 1, bool)
     keep[blobs['ids'][ring['members']]] = True
