@@ -218,15 +218,15 @@ def _crop(lab, i):
     return (lab[ys.min():ys.max() + 1, xs.min():xs.max() + 1] == i).astype(np.uint8)
 
 
-def _blobs(mask, floor, convex=False):
-    """The MAX_BLOBS largest round blobs of at least `floor` px; with `convex`, the MAX_BLOBS
-    largest of those whose solidity is at least CONVEX_MIN."""
+def _blobs(mask, floor, convex=False, limit=MAX_BLOBS):
+    """The `limit` largest round blobs of at least `floor` px (all of them when `limit` is None);
+    with `convex`, the largest of those whose solidity is at least CONVEX_MIN."""
     binary = (np.asarray(mask) > 0).astype(np.uint8)
     lab, rows = blob_table(binary)
     rows = sorted((r for r in rows if r[1] >= floor and r[2] >= CIRC_MIN), key=lambda r: -r[1])
     kept, solidity = [], []
     for r in rows:
-        if len(kept) == MAX_BLOBS:
+        if limit is not None and len(kept) == limit:
             break
         sol = _solidity(np.pad(_crop(lab, r[0]), 1))
         if not convex or sol >= CONVEX_MIN:
@@ -236,7 +236,7 @@ def _blobs(mask, floor, convex=False):
     return {'labels': lab, 'ids': ids, 'areas': np.array([r[1] for r in kept], float),
             'centroids': np.array([r[3] for r in kept], float).reshape(-1, 2),
             'elongation': np.array([_elongation(np.pad(_crop(lab, i), 1)) for i in ids], float),
-            'convexity': np.array(solidity, float)}
+            'convexity': np.array(solidity, float), 'convex': convex}
 
 
 def candidate_rings(blobs):
@@ -347,6 +347,19 @@ def _inside(ring, ragged):
             and INNER_RING_MIN * ragged['radius'] <= ring['radius'] < ragged['radius'])
 
 
+def _complete_ring(ring, blobs, mask, floor):
+    """Label ids of the ring members plus every other blob of the search the ring's own rule
+    accepts (similar size, near the circle), MAX_BLOBS no longer applying: large cortex cells
+    can push the smallest vessels out of the MAX_BLOBS largest candidates."""
+    ids = blobs['ids'][ring['members']]
+    every = _blobs(mask, floor, blobs['convex'], limit=None)
+    if len(every['areas']) == 0:
+        return ids
+    rule = _Ring(every['areas'], every['centroids'])
+    log_size = float(np.median(np.log(blobs['areas'][ring['members']])))
+    return np.union1d(ids, every['ids'][rule.members(ring['centre'], ring['radius'], log_size)])
+
+
 def best_anchor(candidate_masks, lumen_area, floor, section=None):
     """The best-scoring ring over all searches, or None.
 
@@ -354,8 +367,11 @@ def best_anchor(candidate_masks, lumen_area, floor, section=None):
     member solidity below CONVEX_MIN: aerenchyma lacunae) is replaced by the best ring among the
     convex candidates when that ring is concentric with it and inside it (see _inside). The winner
     then gives way to an enclosing ring whose size and elongation together beat it and, when the
-    `section` mask is given, that is better centred on it (see _enclosing_ring). Returns {'search', 'mask', 'count', 'centre', 'radius', 'criteria'};
-    criteria['ragged_ring_replaced'] and criteria['enclosing_ring_preferred'] tell which applied.
+    `section` mask is given, that is better centred on it (see _enclosing_ring). The winner is
+    then completed with the blobs its rule accepts beyond the MAX_BLOBS largest (see
+    _complete_ring). Returns {'search', 'mask', 'count', 'centre', 'radius', 'criteria'};
+    criteria['ragged_ring_replaced'], criteria['enclosing_ring_preferred'] tell which applied and
+    criteria['completed_members'] how many vessels the completion added.
     """
     scored = _scored_rings(candidate_masks, lumen_area, floor, convex=False)
     best = _best_ring(scored)
@@ -371,9 +387,11 @@ def best_anchor(candidate_masks, lumen_area, floor, section=None):
     if outer is not None:
         best, enclosed = outer, True
     crit, search, ring, blobs = best
-    crit = {**crit, 'ragged_ring_replaced': replaced, 'enclosing_ring_preferred': enclosed}
+    ids = _complete_ring(ring, blobs, candidate_masks[search], floor)
+    crit = {**crit, 'ragged_ring_replaced': replaced, 'enclosing_ring_preferred': enclosed,
+            'completed_members': int(len(ids) - len(ring['members']))}
     lab = blobs['labels']
     keep = np.zeros(lab.max() + 1, bool)
-    keep[blobs['ids'][ring['members']]] = True
-    return {'search': search, 'mask': keep[lab], 'count': int(len(ring['members'])),
+    keep[ids] = True
+    return {'search': search, 'mask': keep[lab], 'count': int(len(ids)),
             'centre': ring['centre'], 'radius': ring['radius'], 'criteria': crit}

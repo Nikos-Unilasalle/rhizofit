@@ -100,6 +100,27 @@ def test_enclosing_ring_off_the_section_centre_is_not_preferred():
     assert best['count'] == 8
 
 
+def crowded_ring_mask(size=900):
+    """Thirty vessels of slightly unequal size on a ring, and fifteen larger blobs in a row below
+    it: the row takes enough of the MAX_BLOBS largest places to push the smallest vessels out."""
+    yy, xx = np.indices((size, size))
+    out = np.zeros((size, size), np.uint8)
+    for k in range(30):
+        t = 2 * np.pi * k / 30
+        cx, cy = size / 2 + 200 * np.cos(t), size / 2 + 200 * np.sin(t)
+        out[np.hypot(xx - cx, yy - cy) <= 14 + k % 3] = 255
+    for i in range(15):
+        out[np.hypot(xx - (45 + 55 * i), yy - 860) <= 22] = 255
+    return out
+
+
+def test_ring_is_completed_beyond_the_largest_candidates():
+    best = anchor.best_anchor({'whole': crowded_ring_mask()}, lumen_area=50, floor=100)
+    assert best['criteria']['completed_members'] > 0
+    assert best['count'] == 30
+    assert best['radius'] == pytest.approx(200, rel=0.05)
+
+
 def test_anchor_ellipse_of_a_circular_ring_is_a_circle():
     cx, cy, a, b, _ = boundaries.anchor_ellipse(ring_mask())
     assert (cx, cy) == pytest.approx((200, 200), abs=1)
